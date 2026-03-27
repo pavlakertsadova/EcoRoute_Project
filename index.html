@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>EcoRoute Sofia - Professional Edition</title>
+
+    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.css" />
+
+    <style>
+        :root {
+            --primary: #2ecc71;
+            --secondary: #3498db;
+            --text: #2c3e50;
+            --glass: rgba(255, 255, 255, 0.95);
+        }
+
+        html, body { height: 100%; margin: 0; font-family: 'Plus Jakarta Sans', sans-serif; background: #f4f7f6; }
+        #map { height: 100%; width: 100%; z-index: 1; }
+
+        .ui-panel {
+            position: absolute; top: 20px; left: 20px; z-index: 1000;
+            background: var(--glass); backdrop-filter: blur(10px);
+            padding: 25px; border-radius: 24px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+            width: 310px; border: 1px solid rgba(0,0,0,0.05);
+        }
+
+        h2 { margin: 0 0 15px 0; font-size: 20px; font-weight: 800; color: var(--primary); display: flex; align-items: center; gap: 8px; }
+
+        .search-box { display: flex; flex-direction: column; gap: 10px; margin-bottom: 15px; }
+
+        input {
+            padding: 12px; border-radius: 12px; border: 1px solid #ddd;
+            font-family: inherit; font-size: 14px; outline: none;
+            transition: all 0.3s;
+        }
+
+        input:focus { border-color: var(--secondary); box-shadow: 0 0 0 3px rgba(52, 152, 219, 0.1); }
+
+        #java-advice {
+            padding: 12px; border-radius: 12px; font-size: 13px; font-weight: 600;
+            margin-bottom: 15px; border-left: 4px solid #ddd; transition: all 0.5s;
+        }
+
+        .btn-main {
+            width: 100%; padding: 14px; cursor: pointer; border-radius: 14px; border: none;
+            background: var(--primary); color: white; font-weight: 700;
+            transition: all 0.3s; margin-bottom: 8px;
+        }
+
+        .btn-main:hover { transform: translateY(-1px); box-shadow: 0 6px 15px rgba(46, 204, 113, 0.2); }
+
+        #route-info {
+            padding: 15px; border-radius: 18px; background: #f8fbf9;
+            font-size: 13px; line-height: 1.5; margin-bottom: 10px;
+            border: 1px solid #eef2ef; display: none;
+        }
+
+        .btn-reset {
+            width: 100%; background: none; border: 1px solid #eee; padding: 8px;
+            border-radius: 10px; cursor: pointer; color: #999; font-size: 11px;
+        }
+
+        .leaflet-control-attribution { display: none; }
+    </style>
+</head>
+<body>
+
+<div class="ui-panel">
+    <h2>🌿 EcoRoute Sofia</h2>
+
+    <div class="search-box">
+        <input type="text" id="start-addr" placeholder="Откъде (напр. Хемус)...">
+        <input type="text" id="end-addr" placeholder="Докъде (напр. Орел 7)...">
+        <button class="btn-main" onclick="searchAndRoute()">Начертай маршрут</button>
+    </div>
+
+    <div id="java-advice-container">
+        <div id="java-advice" style="color: #aaa;">Синхронизиране...</div>
+    </div>
+
+    <div id="route-info"></div>
+
+    <button class="btn-reset" onclick="location.reload()">Нулирай картата</button>
+</div>
+
+<div id="map"></div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.js"></script>
+
+<script>
+    var map = L.map('map', { zoomControl: false }).setView([42.6977, 23.3219], 13);
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png').addTo(map);
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+    var dataLayer = L.layerGroup().addTo(map);
+    var routingControl = null;
+    var currentAqiData = null;
+
+    // Пълен списък с прецизни координати
+    const parks = [
+        { name: "Борисова градина", coords: L.latLng(42.6822, 23.3415) },
+        { name: "Южен парк", coords: L.latLng(42.6595, 23.3080) },
+        { name: "Ловен парк", coords: L.latLng(42.6630, 23.3420) },
+        { name: "Парк Гео Милев", coords: L.latLng(42.6845, 23.3645) },
+        { name: "Западен парк", coords: L.latLng(42.7050, 23.2680) },
+        { name: "Северен парк", coords: L.latLng(42.7310, 23.3015) },
+        { name: "Парк Заимов", coords: L.latLng(42.6952, 23.3420) },
+        { name: "Докторска градина", coords: L.latLng(42.6938, 23.3352) },
+        { name: "Парк Възраждане", coords: L.latLng(42.6988, 23.3090) },
+        { name: "Парк Дружба", coords: L.latLng(42.6645, 23.4020) }
+    ];
+
+    async function geocode(query) {
+        try {
+            const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query + ", Sofia, Bulgaria")}`;
+            const res = await fetch(url);
+            const data = await res.json();
+            return data.length > 0 ? L.latLng(data[0].lat, data[0].lon) : null;
+        } catch(e) { return null; }
+    }
+
+    async function searchAndRoute() {
+        const startStr = document.getElementById('start-addr').value;
+        const endStr = document.getElementById('end-addr').value;
+        if (!startStr || !endStr) return;
+
+        const startPos = await geocode(startStr);
+        const endPos = await geocode(endStr);
+
+        if (!startPos || !endPos) { alert("Адресът не е намерен!"); return; }
+
+        dataLayer.clearLayers();
+        L.circleMarker(startPos, { radius: 7, color: '#3498db', fillOpacity: 1 }).addTo(dataLayer);
+        L.circleMarker(endPos, { radius: 7, color: '#e74c3c', fillOpacity: 1 }).addTo(dataLayer);
+
+        calculateEcoRoute(startPos, endPos);
+    }
+
+    async function fetchJavaAdvice() {
+        try {
+            const response = await fetch('advice.json?t=' + new Date().getTime());
+            currentAqiData = await response.json();
+            const adv = document.getElementById('java-advice');
+            adv.innerText = currentAqiData.status;
+            adv.style.borderLeftColor = currentAqiData.color;
+            adv.style.color = currentAqiData.color;
+            adv.style.background = currentAqiData.color + "10";
+        } catch(e) {}
+    }
+    fetchJavaAdvice(); setInterval(fetchJavaAdvice, 3000);
+
+    function calculateEcoRoute(start, end) {
+        if (routingControl) { map.removeControl(routingControl); }
+
+        // ЧЕРТАЕМ САМО ПРАВ ПЪТ (Без излишни междинни точки)
+        routingControl = L.Routing.control({
+            waypoints: [start, end],
+            router: L.Routing.osrmv1({
+                serviceUrl: 'https://routing.openstreetmap.de/routed-bike/route/v1',
+                profile: 'bicycle' // Предпочита алеи и тихи улици
+            }),
+            lineOptions: { styles: [
+                { color: 'white', opacity: 0.5, weight: 10 },
+                { color: '#2ecc71', weight: 6, opacity: 0.9 } // Винаги зелен за еко-усещане
+            ]},
+            createMarker: function() { return null; },
+            addWaypoints: false, show: false
+        }).addTo(map);
+
+        routingControl.on('routesfound', function(e) {
+            let route = e.routes[0];
+            let dist = (route.summary.totalDistance / 1000).toFixed(2);
+            let routeCoords = route.coordinates;
+
+            // Интелигентно засичане на парковете, през които ЛИНИЯТА реално минава
+            let detected = [];
+            parks.forEach(park => {
+                let isNear = routeCoords.some(c => L.latLng(c.lat, c.lng).distanceTo(park.coords) < 500);
+                if (isNear) detected.push(park.name);
+            });
+
+            const info = document.getElementById('route-info');
+            info.style.display = 'block';
+
+            if (detected.length > 0) {
+                let uniqueParks = [...new Set(detected)].join(", ");
+                info.innerHTML = `🌿 <b>Зелен маршрут:</b> ${dist} км<br>
+                                  🌳 <b>Паркове по пътя:</b> ${uniqueParks}<br>
+                                  ✨ Избягвате замърсените булеварди!`;
+                info.style.color = '#27ae60';
+            } else {
+                info.innerHTML = `📏 <b>Тих маршрут:</b> ${dist} км<br>✅ Използваме второстепенни улици.`;
+                info.style.color = '#3498db';
+            }
+            map.fitBounds(L.latLngBounds(start, end).pad(0.3));
+        });
+    }
+</script>
+</body>
+</html>
