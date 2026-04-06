@@ -2,40 +2,72 @@ import requests
 import json
 import os
 
-# ИЗПОЛЗВАМЕ НОВИЯ КЛЮЧ, КОЙТО СЕ ВИЖДАШЕ НА СНИМКАТА ТИ
+# API Configuration using OpenWeatherMap credentials
+# This key is used to authenticate requests to the Air Pollution API
 API_KEY = "752fb5e1651748630b67f254c3d0f5de"
+# Default coordinates for Sofia, Bulgaria
 LAT, LON = 42.6977, 23.3219
 
-# Пътят вече е автоматичен, тъй като всичко е в една папка
+# Data persistence settings
+# The file path is relative to the execution directory
 file_path = "air_quality.json"
 
 def save_to_file(aqi_value, status_msg):
+    """
+    Saves the processed AQI data into a JSON file.
+    This file acts as a bridge between the Python data scraper and the Java Backend.
+    """
     result = {
         "data": {
             "aqi": aqi_value,
-            "city": {"name": "София (LIVE 🛰️)", "geo": [LAT, LON]}
+            "city": {
+                "name": "Sofia (Satellite Live)",
+                "geo": [LAT, LON]
+            },
+            "status_info": status_msg
         }
     }
-    with open(file_path, "w", encoding="utf-8") as f:
-        json.dump(result, f, indent=4)
-    print(f"✅ Файлът е обновен! AQI: {aqi_value} ({status_msg})")
 
-try:
-    url = f"http://api.openweathermap.org/data/2.5/air_pollution?lat={LAT}&lon={LON}&appid={API_KEY}"
-    response = requests.get(url, timeout=10)
+    try:
+        with open(file_path, "w", encoding="utf-8") as f:
+            json.dump(result, f, indent=4)
+        print(f"Data synchronized successfully. AQI: {aqi_value} ({status_msg})")
+    except IOError as e:
+        print(f"File writing error: {e}")
 
-    if response.status_code == 200:
-        data = response.json()
-        raw_aqi = data['list'][0]['main']['aqi']
-        # Превръщаме 1-5 в 1-100 за Java
-        real_aqi = raw_aqi * 20
-        save_to_file(real_aqi, "Реални данни от сателит")
-    else:
-        # Тук вече не записваме 100, а изписваме грешката, за да я видим
-        error_msg = response.json().get('message', 'Unknown error')
-        print(f"❌ Грешка от OpenWeather ({response.status_code}): {error_msg}")
-        # Ако искате все пак да работи Java-та при грешка, сложете по-ниско число, напр. 25
-        save_to_file(25, "Временни данни поради грешка в ключа")
+def fetch_air_quality():
+    """
+    Performs an HTTP GET request to the OpenWeatherMap API.
+    Processes raw satellite data into a standardized AQI scale (1-100).
+    """
+    try:
+        # Constructing the API endpoint with lat, lon, and appid parameters
+        url = f"http://api.openweathermap.org/data/2.5/air_pollution?lat={LAT}&lon={LON}&appid={API_KEY}"
+        response = requests.get(url, timeout=10)
 
-except Exception as e:
-    print(f"❌ Критична грешка: {e}")
+        # HTTP 200 indicates a successful connection and data retrieval
+        if response.status_code == 200:
+            data = response.json()
+            # OpenWeatherMap returns AQI on a scale of 1 (Good) to 5 (Very Poor)
+            raw_aqi = data['list'][0]['main']['aqi']
+
+            # NORMALIZATION: Convert 1-5 scale to 1-100 scale for Java Backend compatibility
+            # This allows the Java logic to handle percentage-based pollution thresholds
+            real_aqi = raw_aqi * 20
+            save_to_file(real_aqi, "Live satellite data")
+
+        else:
+            # Error handling for invalid API keys or server issues
+            error_msg = response.json().get('message', 'Unknown error')
+            print(f"OpenWeather API Error ({response.status_code}): {error_msg}")
+
+            # FALLBACK LOGIC: Provide a safe default value (25) to prevent Java crashes
+            save_to_file(25, "Fallback data used due to API error")
+
+    except requests.exceptions.RequestException as e:
+        # Networking error handling (e.g., no internet connection)
+        print(f"Critical connection error: {e}")
+
+if __name__ == "__main__":
+    # Script entry point
+    fetch_air_quality()

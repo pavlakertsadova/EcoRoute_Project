@@ -10,9 +10,10 @@
     <link rel="stylesheet" href="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.css" />
 
     <style>
+        /* Global CSS variables for branding and theme consistency */
         :root {
-            --primary: #2ecc71;
-            --secondary: #3498db;
+            --primary: #2ecc71;   /* Eco-Green */
+            --secondary: #3498db; /* Neutral Blue */
             --text: #2c3e50;
             --glass: rgba(255, 255, 255, 0.95);
         }
@@ -20,6 +21,7 @@
         html, body { height: 100%; margin: 0; font-family: 'Plus Jakarta Sans', sans-serif; background: #f4f7f6; }
         #map { height: 100%; width: 100%; z-index: 1; }
 
+        /* Floating UI Panel Styling (Glassmorphism effect) */
         .ui-panel {
             position: absolute; top: 20px; left: 20px; z-index: 1000;
             background: var(--glass); backdrop-filter: blur(10px);
@@ -40,6 +42,7 @@
 
         input:focus { border-color: var(--secondary); box-shadow: 0 0 0 3px rgba(52, 152, 219, 0.1); }
 
+        /* Dynamic style for the Java Backend advice container */
         #java-advice {
             padding: 12px; border-radius: 12px; font-size: 13px; font-weight: 600;
             margin-bottom: 15px; border-left: 4px solid #ddd; transition: all 0.5s;
@@ -73,18 +76,18 @@
     <h2>🌿 EcoRoute Sofia</h2>
 
     <div class="search-box">
-        <input type="text" id="start-addr" placeholder="Откъде (напр. Хемус)...">
-        <input type="text" id="end-addr" placeholder="Докъде (напр. Орел 7)...">
-        <button class="btn-main" onclick="searchAndRoute()">Начертай маршрут</button>
+        <input type="text" id="start-addr" placeholder="From (e.g. Hemus)...">
+        <input type="text" id="end-addr" placeholder="To (e.g. Orel 7)...">
+        <button class="btn-main" onclick="searchAndRoute()">Calculate Route</button>
     </div>
 
     <div id="java-advice-container">
-        <div id="java-advice" style="color: #aaa;">Синхронизиране...</div>
+        <div id="java-advice" style="color: #aaa;">Syncing air data...</div>
     </div>
 
     <div id="route-info"></div>
 
-    <button class="btn-reset" onclick="location.reload()">Нулирай картата</button>
+    <button class="btn-reset" onclick="location.reload()">Reset Map</button>
 </div>
 
 <div id="map"></div>
@@ -93,7 +96,10 @@
 <script src="https://unpkg.com/leaflet-routing-machine/dist/leaflet-routing-machine.js"></script>
 
 <script>
+    // Initialize the map and set initial view to Sofia coordinates
     var map = L.map('map', { zoomControl: false }).setView([42.6977, 23.3219], 13);
+
+    // Load modern map tiles (CartoDB Voyager)
     L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png').addTo(map);
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
@@ -101,20 +107,46 @@
     var routingControl = null;
     var currentAqiData = null;
 
-    // Пълен списък с прецизни координати
+    /**
+     * DATASET: List of major parks and gardens in Sofia with coordinates.
+     * These act as "attraction points" for the Eco-Routing algorithm.
+     */
     const parks = [
-        { name: "Борисова градина", coords: L.latLng(42.6822, 23.3415) },
-        { name: "Южен парк", coords: L.latLng(42.6595, 23.3080) },
-        { name: "Ловен парк", coords: L.latLng(42.6630, 23.3420) },
-        { name: "Парк Гео Милев", coords: L.latLng(42.6845, 23.3645) },
-        { name: "Западен парк", coords: L.latLng(42.7050, 23.2680) },
-        { name: "Северен парк", coords: L.latLng(42.7310, 23.3015) },
-        { name: "Парк Заимов", coords: L.latLng(42.6952, 23.3420) },
-        { name: "Докторска градина", coords: L.latLng(42.6938, 23.3352) },
-        { name: "Парк Възраждане", coords: L.latLng(42.6988, 23.3090) },
-        { name: "Парк Дружба", coords: L.latLng(42.6645, 23.4020) }
+        { name: "Borisova Gradina", coords: L.latLng(42.6822, 23.3415) },
+        { name: "South Park", coords: L.latLng(42.6595, 23.3080) },
+        { name: "West Park", coords: L.latLng(42.7050, 23.2680) },
+        { name: "North Park", coords: L.latLng(42.7310, 23.3015) },
+        { name: "Loven Park", coords: L.latLng(42.6630, 23.3420) },
+        { name: "Geo Milev Park", coords: L.latLng(42.6845, 23.3645) },
+        { name: "Zaimov Park", coords: L.latLng(42.6952, 23.3420) },
+        { name: "Vazrazhdane Park", coords: L.latLng(42.6988, 23.3090) },
+        { name: "Sveta Troitsa Park", coords: L.latLng(42.7095, 23.2985) },
+        { name: "Ovcha Kupel Park", coords: L.latLng(42.6720, 23.2575) },
+        { name: "Hipodruma Park", coords: L.latLng(42.6800, 23.2920) },
+        { name: "Lagera Park", coords: L.latLng(42.6835, 23.2855) },
+        { name: "Druzhba Park", coords: L.latLng(42.6645, 23.4020) },
+        { name: "Student Park", coords: L.latLng(42.6515, 23.3510) },
+        { name: "Vartopo Park", coords: L.latLng(42.6550, 23.3650) },
+        { name: "100 Years Sofia Park", coords: L.latLng(42.6460, 23.3770) },
+        { name: "Gorna Banya Park", coords: L.latLng(42.6680, 23.2260) },
+        { name: "Lebeda Park", coords: L.latLng(42.7045, 23.2850) },
+        { name: "Gerena Park", coords: L.latLng(42.7060, 23.3600) },
+        { name: "Bratska Mogila Park", coords: L.latLng(42.6750, 23.3400) },
+        { name: "Doctors' Garden", coords: L.latLng(42.6938, 23.3352) },
+        { name: "City Garden", coords: L.latLng(42.6945, 23.3255) },
+        { name: "Crystal Garden", coords: L.latLng(42.6948, 23.3305) },
+        { name: "Russian Monument Garden", coords: L.latLng(42.6920, 23.3100) },
+        { name: "Kyuluvtsite Garden", coords: L.latLng(42.6970, 23.3315) },
+        { name: "SU Garden", coords: L.latLng(42.6930, 23.3350) },
+        { name: "Bukata Garden", coords: L.latLng(42.6885, 23.3135) },
+        { name: "Banya Bashi Garden", coords: L.latLng(42.6995, 23.3225) },
+        { name: "Military Academy Park", coords: L.latLng(42.6900, 23.3460) },
+        { name: "NDK Park", coords: L.latLng(42.6850, 23.3190) }
     ];
 
+    /**
+     * GEOCODING: Converts text addresses into GPS coordinates using Nominatim API.
+     */
     async function geocode(query) {
         try {
             const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query + ", Sofia, Bulgaria")}`;
@@ -124,6 +156,9 @@
         } catch(e) { return null; }
     }
 
+    /**
+     * CORE FUNCTION: Fetches Start/End points and triggers routing logic.
+     */
     async function searchAndRoute() {
         const startStr = document.getElementById('start-addr').value;
         const endStr = document.getElementById('end-addr').value;
@@ -132,7 +167,7 @@
         const startPos = await geocode(startStr);
         const endPos = await geocode(endStr);
 
-        if (!startPos || !endPos) { alert("Адресът не е намерен!"); return; }
+        if (!startPos || !endPos) { alert("Address not found!"); return; }
 
         dataLayer.clearLayers();
         L.circleMarker(startPos, { radius: 7, color: '#3498db', fillOpacity: 1 }).addTo(dataLayer);
@@ -141,6 +176,9 @@
         calculateEcoRoute(startPos, endPos);
     }
 
+    /**
+     * SYNC: Fetches air quality status from a local JSON file (updated by Java Backend).
+     */
     async function fetchJavaAdvice() {
         try {
             const response = await fetch('advice.json?t=' + new Date().getTime());
@@ -152,51 +190,97 @@
             adv.style.background = currentAqiData.color + "10";
         } catch(e) {}
     }
-    fetchJavaAdvice(); setInterval(fetchJavaAdvice, 3000);
+    fetchJavaAdvice();
+    setInterval(fetchJavaAdvice, 3000); // Polling every 3 seconds
 
+    /**
+     * MAIN ALGORITHM: Eco-Routing Decision Logic.
+     * Rule: If air pollution is detected, check if a park is nearby.
+     * Constraint: Only detour through a park if it adds <30% to the direct travel distance.
+     */
     function calculateEcoRoute(start, end) {
         if (routingControl) { map.removeControl(routingControl); }
 
-        // ЧЕРТАЕМ САМО ПРАВ ПЪТ (Без излишни междинни точки)
+        let isPolluted = currentAqiData && currentAqiData.status.includes("ЗАМЪРСЯВАНЕ");
+        var routeWaypoints = [start];
+        let activeParkName = null;
+        let isEcoMode = false;
+
+        if (isPolluted) {
+            let directDist = start.distanceTo(end); // Euclidean distance (as the crow flies)
+            let midPoint = L.latLng((start.lat + end.lat) / 2, (start.lng + end.lng) / 2);
+            let closestPark = null;
+            let minDist = Infinity;
+
+            // Find the closest park to the route's midpoint
+            parks.forEach(park => {
+                let d = midPoint.distanceTo(park.coords);
+                if (d < minDist) { minDist = d; closestPark = park; }
+            });
+
+            if (closestPark) {
+                // Calculate the potential detour distance
+                let distWithPark = start.distanceTo(closestPark.coords) + closestPark.coords.distanceTo(end);
+
+                // PERFORMANCE THRESHOLD: Activate Eco-Mode only if detour is reasonable (< 30% increase)
+                if (distWithPark < directDist * 1.3) {
+                    routeWaypoints.push(closestPark.coords); // Force OSRM to visit the park
+                    activeParkName = closestPark.name;
+                    isEcoMode = true;
+                }
+            }
+        }
+
+        routeWaypoints.push(end);
+
+        // Configure the OSRM router with 'bicycle' profile to prefer secondary streets over highways
         routingControl = L.Routing.control({
-            waypoints: [start, end],
+            waypoints: routeWaypoints,
             router: L.Routing.osrmv1({
                 serviceUrl: 'https://routing.openstreetmap.de/routed-bike/route/v1',
-                profile: 'bicycle' // Предпочита алеи и тихи улици
+                profile: 'bicycle',
+                routerOptions: {
+                    continue_straight: false,
+                    exclude: 'motorway,trunk' // Explicitly avoid major boulevards/highways
+                }
             }),
             lineOptions: { styles: [
                 { color: 'white', opacity: 0.5, weight: 10 },
-                { color: '#2ecc71', weight: 6, opacity: 0.9 } // Винаги зелен за еко-усещане
+                { color: isEcoMode ? '#2ecc71' : '#3498db', weight: 6, opacity: 0.9 }
             ]},
             createMarker: function() { return null; },
             addWaypoints: false, show: false
         }).addTo(map);
 
+        /**
+         * STATISTICAL ANALYSIS: Scan the resulting route coordinates to identify all parks visited.
+         */
         routingControl.on('routesfound', function(e) {
             let route = e.routes[0];
             let dist = (route.summary.totalDistance / 1000).toFixed(2);
             let routeCoords = route.coordinates;
 
-            // Интелигентно засичане на парковете, през които ЛИНИЯТА реално минава
             let detected = [];
+            // Geometric scan: identify parks within 400m of any route segment
             parks.forEach(park => {
-                let isNear = routeCoords.some(c => L.latLng(c.lat, c.lng).distanceTo(park.coords) < 500);
+                let isNear = routeCoords.some(c => L.latLng(c.lat, c.lng).distanceTo(park.coords) < 400);
                 if (isNear) detected.push(park.name);
             });
 
             const info = document.getElementById('route-info');
             info.style.display = 'block';
 
-            if (detected.length > 0) {
-                let uniqueParks = [...new Set(detected)].join(", ");
-                info.innerHTML = `🌿 <b>Зелен маршрут:</b> ${dist} км<br>
-                                  🌳 <b>Паркове по пътя:</b> ${uniqueParks}<br>
-                                  ✨ Избягвате замърсените булеварди!`;
+            // UI Feedback based on chosen mode (Eco vs Direct)
+            if (isEcoMode) {
+                info.innerHTML = `<b>Eco-Route:</b> ${dist} km<br>
+                                  <b>Parks Visited:</b> ${[...new Set(detected)].join(", ") || activeParkName}<br>
+                                  Optimized for clean air and greenery!`;
                 info.style.color = '#27ae60';
             } else {
-                info.innerHTML = `📏 <b>Тих маршрут:</b> ${dist} км<br>✅ Използваме второстепенни улици.`;
+                info.innerHTML = `📏 <b>Shortest Path:</b> ${dist} km<br> Using quiet streets, no major detours.`;
                 info.style.color = '#3498db';
             }
+            // Auto-zoom the map to fit the calculated route
             map.fitBounds(L.latLngBounds(start, end).pad(0.3));
         });
     }
